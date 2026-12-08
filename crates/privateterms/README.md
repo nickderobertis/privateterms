@@ -36,6 +36,37 @@ an unavailable one; every error names the problem and never a term, and a
 `DeclarationError` keeps its file in a separate `path` field that neither its `Display`
 nor its `Debug` prints.
 
+## Patterns and external declarations
+
+Specification 2 adds model version 3: `patterns` blocks regular-expression matches;
+`public_patterns` exempts term and pattern hits wholly inside any of its matches.
+Both use Rust `regex` syntax on normalized text, case-sensitive unless the expression
+sets `(?i)`, without word boundaries. Invalid expressions and expressions matching
+empty text refuse the whole declaration. Versions 1 and 2 retain their matching rules.
+
+`Declaration` exposes both lists as `Vec<String>`, defaulting to empty and omitted
+when serialized empty. `parse`, `to_toml` and `to_yaml` round-trip them. `resolve`
+carries them from every level as `TermMode::Pattern` and `TermMode::PublicPattern`
+rules, with the expression in `rule.term`. `Matcher::new` compiles them;
+`rules()` includes both kinds, while `hits()` reports only non-exempt blocking hits.
+Pattern actions are reject; exceptions and replacements never change them.
+
+`read_file_level(path, kind)` reads an explicitly named TOML or YAML declaration,
+including one outside any repository; a missing file returns `Ok(None)`.
+Its level's `dir` is the file's parent directory. Append that level to the repository
+levels before resolving:
+
+```rust
+use privateterms::{read_file_level, resolve, Matcher, LevelKind};
+let directory = tempfile::tempdir().unwrap();
+let path = directory.path().join("shared.yaml");
+std::fs::write(&path, "schema_version: 3\npatterns: ['ID-\\d+']\npublic_patterns: ['ID-0']\n").unwrap();
+let levels: Vec<_> = read_file_level(&path, LevelKind::Fallback).unwrap().into_iter().collect();
+let matcher = Matcher::new(resolve(vec![], &levels, &[]).unwrap(), &[]).unwrap();
+assert!(matcher.hits("ID-0").is_empty());
+assert_eq!(matcher.hits("ID-1")[0].span, 0..4);
+```
+
 ## Storage bindings (the crate's, not the specification's)
 
 The specification defines a storage-independent model and no file format, file name or

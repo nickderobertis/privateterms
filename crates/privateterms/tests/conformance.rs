@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use privateterms::{
     parse, redact_all, resolve, to_toml, to_yaml, Action, Declaration, Format, Level, LevelKind,
     Locator, LocatorKind, Matcher, Replacement, TermMode, TermRule, LOCATOR_UNFIXABLE_REASON,
+    SPEC_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -20,6 +21,33 @@ struct Case {
     file: String,
     id: String,
     body: Value,
+}
+
+// These immutable onevcs probes meant "newer than supported". Specification 2
+// supports their original version 3, so only these probes execute with version 4.
+const HISTORICAL_VERSION_PROBES: [(&str, &str); 3] = [
+    (
+        "onevcs-v0.57.6-phrases.json",
+        "onevcs-phrases-lib-refused-2",
+    ),
+    ("onevcs-v0.57.6-phrases.json", "onevcs-phrases-pp-refused-2"),
+    (
+        "onevcs-v0.57.6-phrases.json",
+        "onevcs-phrases-audit-refused-1",
+    ),
+];
+
+fn current_case(file: &str, body: &Value) -> Value {
+    let mut current = body.clone();
+    if SPEC_VERSION == 2
+        && HISTORICAL_VERSION_PROBES.contains(&(file, body["id"].as_str().unwrap_or_default()))
+    {
+        for level in current["levels"].as_array_mut().expect("historical levels") {
+            assert_eq!(level["declaration"]["schema_version"], 3);
+            level["declaration"]["schema_version"] = json!(4);
+        }
+    }
+    current
 }
 
 fn cases() -> Vec<Case> {
@@ -325,7 +353,7 @@ fn every_conformance_case_passes() {
     let mut failures = Vec::new();
     let all = cases();
     for case in &all {
-        let actual = run(&case.body);
+        let actual = run(&current_case(&case.file, &case.body));
         if let Err(problem) = matches_expectation(&case.body["expect"], &actual) {
             failures.push(format!(
                 "{}#{}: {problem}\n  actual: {actual}",
@@ -451,4 +479,33 @@ fn every_valid_declaration_round_trips_through_both_encodings_and_every_invalid_
         }
     }
     assert!(valid > 0, "the suite holds valid declarations");
+}
+
+#[test]
+fn historical_version_adaptation_is_exactly_the_three_recorded_probes() {
+    let all = cases();
+    for &(file, id) in &HISTORICAL_VERSION_PROBES {
+        let recorded: Vec<_> = all
+            .iter()
+            .filter(|case| case.file == file && case.id == id)
+            .collect();
+        assert_eq!(recorded.len(), 1, "historical probe {file}#{id} must exist");
+        let original = &recorded[0].body;
+        let adapted = current_case(file, original);
+        let mut expected = original.clone();
+        for level in expected["levels"].as_array_mut().unwrap() {
+            assert_eq!(level["declaration"]["schema_version"], 3);
+            level["declaration"]["schema_version"] = json!(4);
+        }
+        assert_eq!(adapted, expected);
+        assert_eq!(current_case("another-file.json", original), *original);
+        let mut other_id = original.clone();
+        other_id["id"] = json!("unlisted-probe");
+        assert_eq!(current_case(file, &other_id), other_id);
+    }
+    for case in all {
+        if !HISTORICAL_VERSION_PROBES.contains(&(case.file.as_str(), case.id.as_str())) {
+            assert_eq!(current_case(&case.file, &case.body), case.body);
+        }
+    }
 }

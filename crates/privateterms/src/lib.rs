@@ -1,10 +1,18 @@
 //! The Rust SDK of the private-terms specification.
 //!
-//! [Specification 1](https://github.com/nickderobertis/privateterms/blob/main/spec/private-terms.md)
+//! [Specification 2](https://github.com/nickderobertis/privateterms/blob/main/spec/private-terms.md)
 //! defines a storage-independent data model — declarations of terms, exceptions,
 //! replacements and public phrases, layered nearest first — what matching a text against
 //! it means, and its outcomes: detect, replace, reject, and check unavailable. This crate
 //! implements it, and the repository's language-neutral conformance suite holds it to it.
+//!
+//! Model version 3 adds `Declaration::patterns` and `Declaration::public_patterns`:
+//! Rust regex expressions on normalized text. Blocking matches reject; public matches
+//! exempt wholly enclosed term or pattern hits. Both lists round-trip through the
+//! encodings and are omitted when empty. `resolve` carries them as
+//! `TermMode::Pattern` and `TermMode::PublicPattern` rules into `Matcher::new`.
+//! `read_file_level` adds an explicitly named TOML or YAML file from outside a
+//! repository; a missing file is no level.
 //!
 //! # The model and its outcomes
 //!
@@ -70,7 +78,7 @@ pub use encoding::{parse, to_toml, to_yaml, Format};
 pub use error::{
     DeclarationError, DeclarationErrorKind, Member, ReplacementCarriesTerm, Unbuildable,
 };
-pub use levels::{discover_levels, read_dir_level, Level, LevelKind, FILE_NAMES};
+pub use levels::{discover_levels, read_dir_level, read_file_level, Level, LevelKind, FILE_NAMES};
 pub use locator::{Locator, LocatorKind, LOCATOR_UNFIXABLE_REASON};
 pub use matcher::{redact_all, Hit, Matcher, Replaced};
 pub use model::{Declaration, Exception, ExceptionAction, Replacement};
@@ -82,4 +90,4 @@ pub use resolve::{resolve, Action, ResolvedRule, TermMode, TermRule};
 pub struct ReadmeDoctests;
 
 /// The version of the specification this crate implements.
-pub const SPEC_VERSION: u32 = 1;
+pub const SPEC_VERSION: u32 = 2;

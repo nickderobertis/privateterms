@@ -113,6 +113,8 @@ pub fn parse(
 ///     terms: vec!["quillmoss".into()],
 ///     exceptions: vec![],
 ///     replacements: vec![],
+///     patterns: vec![],
+///     public_patterns: vec![],
 ///     phrases: vec![],
 /// };
 /// let written = to_toml(&declaration);
@@ -136,6 +138,8 @@ pub fn to_toml(declaration: &Declaration) -> String {
 ///     terms: vec!["yes".into()],
 ///     exceptions: vec![],
 ///     replacements: vec![Replacement::Reject { term: "vantorel".into() }],
+///     patterns: vec![],
+///     public_patterns: vec![],
 ///     phrases: vec![],
 /// };
 /// let written = to_yaml(&declaration);

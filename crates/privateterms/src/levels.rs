@@ -1,4 +1,4 @@
-//! Levels (Specification 1, *Layered declarations and precedence*), and the crate's
+//! Levels (Specification 2, *Layered declarations and precedence*), and the crate's
 //! storage binding of them to directories on disk.
 
 use std::io::ErrorKind;
@@ -103,6 +103,31 @@ pub fn read_dir_level(dir: &Path, kind: LevelKind) -> Result<Option<Level>, Decl
     Ok(Some(Level {
         kind,
         dir: dir.to_path_buf(),
+        declaration,
+    }))
+}
+
+/// Read one TOML (`.toml`) or YAML (`.yaml`, `.yml`) declaration, including
+/// a file outside any repository. A missing file contributes no level. Unknown
+/// extensions and non-files are unreadable; errors carry the path separately.
+pub fn read_file_level(path: &Path, kind: LevelKind) -> Result<Option<Level>, DeclarationError> {
+    let unreadable = || DeclarationError::new(Kind::Unreadable).with_path(path.to_path_buf());
+    match std::fs::metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Ok(metadata) if metadata.is_file() => {}
+        _ => return Err(unreadable()),
+    }
+    let format = match path.extension().and_then(|extension| extension.to_str()) {
+        Some("toml") => Format::Toml,
+        Some("yaml" | "yml") => Format::Yaml,
+        _ => return Err(unreadable()),
+    };
+    let bytes = std::fs::read(path).map_err(|_| unreadable())?;
+    let declaration =
+        parse(&bytes, format, kind).map_err(|error| error.with_path(path.to_path_buf()))?;
+    Ok(Some(Level {
+        kind,
+        dir: path.parent().unwrap_or(Path::new("")).to_path_buf(),
         declaration,
     }))
 }

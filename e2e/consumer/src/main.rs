@@ -21,8 +21,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    if SPEC_VERSION != 1 {
-        return Err(format!("expected specification 1, got {SPEC_VERSION}"));
+    if SPEC_VERSION != 2 {
+        return Err(format!("expected specification 2, got {SPEC_VERSION}"));
     }
     let root = std::env::temp_dir().join(format!("privateterms-smoke-{}", std::process::id()));
     let home = root.join("home");

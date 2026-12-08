@@ -1,4 +1,4 @@
-//! Resolution (Specification 1, *Layered declarations and precedence*): the rules a check
+//! Resolution (Specification 2, *Layered declarations and precedence*): the rules a check
 //! matches, each with the action its hits get.
 
 use schemars::JsonSchema;
@@ -17,18 +17,22 @@ use crate::normalize::{fold, normalize, term_key};
 pub enum TermMode {
     /// Anywhere.
     Substring,
+    /// A rejecting regular expression in Rust regex syntax.
+    Pattern,
+    /// A public regular expression whose matches exempt enclosed hits.
+    PublicPattern,
     /// With no word character immediately before or after.
     WholeWord,
     /// A qualified `owner/name`, only where it stands as that name.
     OwnerNameOnly,
 }
 
-/// One term, and how it is matched.
+/// One literal or regular-expression rule, and how it is matched.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 pub struct TermRule {
-    /// The term as written.
+    /// The term or pattern as written.
     pub term: String,
     /// How it is matched.
     pub mode: TermMode,
@@ -62,7 +66,7 @@ pub struct ResolvedRule {
 /// The origin of a rule a caller's replacement list added.
 const CALLER: &str = "caller";
 
-/// Resolve the rules a check matches (Specification 1, *Layered declarations and
+/// Resolve the rules a check matches (Specification 2, *Layered declarations and
 /// precedence*).
 ///
 /// `rules` are the repository's own derived rules with their origins, before any
@@ -187,6 +191,24 @@ pub fn resolve(
             action,
             origin,
         });
+    }
+    for level in levels {
+        for (patterns, mode) in [
+            (&level.declaration.patterns, TermMode::Pattern),
+            (&level.declaration.public_patterns, TermMode::PublicPattern),
+        ] {
+            for pattern in patterns {
+                resolved.push(ResolvedRule {
+                    rule: TermRule {
+                        term: pattern.clone(),
+                        mode,
+                        case_sensitive: true,
+                    },
+                    action: Action::Reject,
+                    origin: level.kind.name().to_owned(),
+                });
+            }
+        }
     }
     Ok(resolved)
 }

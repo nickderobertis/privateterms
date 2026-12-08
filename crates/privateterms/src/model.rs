@@ -1,4 +1,4 @@
-//! The declaration (Specification 1, *The declaration*): its members, and the one
+//! The declaration (Specification 2, *The declaration*): its members, and the one
 //! validation every route into a [`Declaration`] goes through — [`parse`](crate::parse)
 //! in either encoding and `serde` deserialization alike.
 
@@ -24,7 +24,7 @@ use crate::LevelKind;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Declaration {
-    /// The model version, 1 or 2.
+    /// The model version, 1, 2 or 3.
     pub schema_version: u32,
     /// Terms added, each matched as a whole word, not case-sensitive.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -38,6 +38,12 @@ pub struct Declaration {
     /// From version 2: public phrases exempting a hit wholly inside a standing occurrence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phrases: Vec<String>,
+    /// From version 3: rejecting regular expressions, in Rust regex syntax.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patterns: Vec<String>,
+    /// From version 3: regular expressions whose occurrences exempt enclosed hits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub public_patterns: Vec<String>,
 }
 
 /// One exception: a term, and how the rules carrying it are narrowed.
@@ -153,12 +159,14 @@ impl<'de> Deserialize<'de> for Declaration {
 }
 
 /// The members a declaration may carry, and the model version each needs.
-const MEMBERS: [(&str, Member, u32); 5] = [
+const MEMBERS: [(&str, Member, u32); 7] = [
     ("schema_version", Member::SchemaVersion, 1),
     ("terms", Member::Terms, 1),
     ("exceptions", Member::Exceptions, 1),
     ("replacements", Member::Replacements, 2),
     ("phrases", Member::Phrases, 2),
+    ("patterns", Member::Patterns, 3),
+    ("public_patterns", Member::PublicPatterns, 3),
 ];
 
 /// A model value, validated into a declaration for any level.
@@ -174,7 +182,7 @@ pub(crate) fn declaration(value: &Value) -> Result<Declaration, DeclarationError
     }
     let version = match object.get("schema_version") {
         Some(Value::Number(number)) => match number.as_u64() {
-            Some(v @ (1 | 2)) => v as u32,
+            Some(v @ 1..=3) => v as u32,
             _ => {
                 return Err(DeclarationError::in_member(
                     Kind::UnsupportedVersion,
@@ -192,7 +200,11 @@ pub(crate) fn declaration(value: &Value) -> Result<Declaration, DeclarationError
     for (name, member, since) in MEMBERS {
         if since > version && object.contains_key(name) {
             return Err(DeclarationError::in_member(
-                Kind::MemberRequiresVersion2,
+                if since == 3 {
+                    Kind::MemberRequiresVersion3
+                } else {
+                    Kind::MemberRequiresVersion2
+                },
                 member,
             ));
         }
@@ -233,6 +245,8 @@ pub(crate) fn declaration(value: &Value) -> Result<Declaration, DeclarationError
         exceptions,
         replacements,
         phrases,
+        patterns: patterns(object, Member::Patterns)?,
+        public_patterns: patterns(object, Member::PublicPatterns)?,
     })
 }
 
@@ -353,4 +367,26 @@ fn replacement(value: &Value, index: usize) -> Result<Replacement, DeclarationEr
         }
         _ => Err(DeclarationError::at(Kind::Malformed, member, index)),
     }
+}
+
+fn patterns(object: &Map<String, Value>, member: Member) -> Result<Vec<String>, DeclarationError> {
+    list(object, member)?
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let text = value
+                .as_str()
+                .ok_or_else(|| DeclarationError::at(Kind::Malformed, member, index))?;
+            let regex = regex::Regex::new(text)
+                .map_err(|_| DeclarationError::at(Kind::InvalidPattern, member, index))?;
+            if regex.is_match("") {
+                return Err(DeclarationError::at(
+                    Kind::PatternMatchesEmpty,
+                    member,
+                    index,
+                ));
+            }
+            Ok(text.to_owned())
+        })
+        .collect()
 }
