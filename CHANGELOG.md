@@ -5,6 +5,12 @@ from the Conventional Commits a release carries.
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/nickderobertis/privateterms/compare/v0.1.3...v0.2.0) - 2026-12-08
+
+### Added
+
+- *(spec)* [**breaking**] add blocking and public regular-expression patterns to private-terms declarations ([#39](https://github.com/nickderobertis/privateterms/pull/39))
+
 ## [0.1.3](https://github.com/nickderobertis/privateterms/compare/v0.1.2...v0.1.3) - 2026-11-17
 
 ### Performance
