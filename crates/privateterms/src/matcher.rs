@@ -1,4 +1,4 @@
-//! The one matcher (Specification 1, *Matching*, *Replacement* and *Locators*).
+//! The one matcher (Specification 2, *Matching*, *Replacement* and *Locators*).
 //!
 //! It is onevcs's matcher at v0.57.6, kept byte for byte in what it finds and exempts,
 //! with spans reported in the original text and the replacement and locator outcomes
@@ -43,10 +43,12 @@ pub struct Replaced {
     pub remaining: Vec<usize>,
 }
 
-/// A set of resolved rules and public phrases, compiled once and asked of any number of
+/// A set of resolved literal and pattern rules and public phrases, compiled once for
 /// texts.
 pub struct Matcher {
     rules: Vec<ResolvedRule>,
+    patterns: Vec<(usize, regex::Regex)>,
+    public_patterns: Vec<regex::Regex>,
     /// A conservative candidate search on stable text, ignoring ASCII case.
     candidates: AhoCorasick,
     contributors: Contributors,
@@ -77,6 +79,8 @@ impl Matcher {
     /// Compile `rules`, exempting what the public `phrases` cover. A rule whose term is
     /// empty once normalized is kept in [`rules`](Self::rules) but matches nothing. A
     /// phrase that is empty once normalized is refused, naming no phrase.
+    /// Pattern and public-pattern modes compile their `term` as written, rejecting
+    /// invalid expressions and expressions matching empty text without quoting them.
     pub fn new(rules: Vec<ResolvedRule>, phrases: &[String]) -> Result<Matcher, Unbuildable> {
         let mut spellings: Vec<String> = Vec::new();
         for phrase in phrases {
@@ -95,9 +99,30 @@ impl Matcher {
         } else {
             Some(build(&spellings)?)
         };
+        let mut patterns = Vec::new();
+        let mut public_patterns = Vec::new();
         let mut folded = Vec::new();
         let mut exact = Vec::new();
         for (index, resolved) in rules.iter().enumerate() {
+            if matches!(
+                resolved.rule.mode,
+                TermMode::Pattern | TermMode::PublicPattern
+            ) {
+                let regex = regex::Regex::new(&resolved.rule.term).map_err(|_| Unbuildable {
+                    reason: "a regular expression does not compile".to_owned(),
+                })?;
+                if regex.is_match("") {
+                    return Err(Unbuildable {
+                        reason: "a regular expression matches empty text".to_owned(),
+                    });
+                }
+                if resolved.rule.mode == TermMode::Pattern {
+                    patterns.push((index, regex));
+                } else {
+                    public_patterns.push(regex);
+                }
+                continue;
+            }
             let normalized = normalize(&resolved.rule.term);
             if normalized.is_empty() {
                 continue;
@@ -120,6 +145,8 @@ impl Matcher {
             })?;
         let contributors = Contributors::new(rules.iter().map(|r| term_key(&r.rule.term)));
         Ok(Matcher {
+            patterns,
+            public_patterns,
             contributors,
             candidates,
             folded: Automaton::build(folded)?,
@@ -183,16 +210,16 @@ impl Matcher {
         hits
     }
 
-    /// How many accepted hits in `text` a public phrase exempted: one for each rule at
+    /// How many accepted hits in `text` a public phrase or pattern exempted: one for each rule at
     /// each place it was exempted.
     pub fn exempted(&self, text: &str) -> usize {
-        if self.phrases.is_none() {
+        if self.phrases.is_none() && self.public_patterns.is_empty() {
             return 0;
         }
         self.scan(text).iter().filter(|hit| hit.exempt).count()
     }
 
-    /// Rewrite `text` (Specification 1, *Replacement*): in one pass, the leftmost-longest
+    /// Rewrite `text` (Specification 2, *Replacement*): in one pass, the leftmost-longest
     /// non-overlapping non-exempt hits whose resolved action is replace are rewritten at
     /// their spans, every other character kept; the result is then matched again, and
     /// [`Replaced::remaining`] names every rule it still carries.
@@ -270,7 +297,7 @@ impl Matcher {
         Ok(())
     }
 
-    /// Screen the locators a diagnostic would print (Specification 1, *Locators*): each,
+    /// Screen the locators a diagnostic would print (Specification 2, *Locators*): each,
     /// in order, is [`Locator::Plain`] where it carries no non-exempt hit and
     /// [`Locator::Redacted`] where it does, the redacted ones numbered from
     /// `first_ordinal` in emission order. A locator is never rewritten.
@@ -300,30 +327,63 @@ impl Matcher {
     /// Every accepted hit in normalized or folded text, without building a span map.
     fn scan(&self, text: &str) -> Vec<Found> {
         let mut found = Vec::new();
-        if self.folded.is_none() && self.exact.is_none() {
+        if self.folded.is_none() && self.exact.is_none() && self.patterns.is_empty() {
             return found;
         }
-        if text.is_ascii() && !self.candidates.is_match(text) {
+        if self.patterns.is_empty() && text.is_ascii() && !self.candidates.is_match(text) {
             return found;
         }
-        if !self.contributors.possible(text) {
+        if self.patterns.is_empty() && !self.contributors.possible(text) {
             return found;
         }
-        if !self.candidates.is_match(text) && candidate_text_is_stable(text) {
+        if self.patterns.is_empty()
+            && !self.candidates.is_match(text)
+            && candidate_text_is_stable(text)
+        {
             return found;
         }
         let normalized = normalize(text);
         let normalized: &str = &normalized;
-        let lowered = (self.folded.is_some() || self.phrases.is_some()).then(|| fold(normalized));
-        let (in_folded, in_text) = match &lowered {
+        let lowered =
+            (self.folded.is_some() || self.phrases.is_some() || !self.public_patterns.is_empty())
+                .then(|| fold(normalized));
+        let (in_folded, mut in_text) = match &lowered {
             Some(lowered) => self.standing(normalized, lowered),
             None => (Vec::new(), Vec::new()),
         };
+        let public: Spans = self
+            .public_patterns
+            .iter()
+            .flat_map(|pattern| {
+                pattern
+                    .find_iter(normalized)
+                    .map(|hit| (hit.start(), hit.end()))
+            })
+            .collect();
+        in_text.extend(public.iter().copied());
+        for (rule, pattern) in &self.patterns {
+            for hit in pattern.find_iter(normalized) {
+                found.push(Found {
+                    rule: *rule,
+                    in_folded: false,
+                    span: (hit.start(), hit.end()),
+                    exempt: in_text
+                        .iter()
+                        .any(|&(start, end)| start <= hit.start() && hit.end() <= end),
+                });
+            }
+        }
         if let Some(exact) = &self.exact {
             exact.collect(&self.rules, normalized, &in_text, false, &mut found);
         }
         if let (Some(folded), Some(lowered)) = (&self.folded, &lowered) {
             folded.collect(&self.rules, lowered, &in_folded, true, &mut found);
+        }
+        for hit in &mut found {
+            if hit.in_folded && !hit.exempt {
+                let (start, end) = unfold(normalized, hit.span);
+                hit.exempt = public.iter().any(|&(ps, pe)| ps <= start && end <= pe);
+            }
         }
         found
     }
@@ -444,6 +504,7 @@ fn accepts(mode: TermMode, text: &str, start: usize, end: usize) -> bool {
     let after = text[end..].chars().next();
     match mode {
         TermMode::Substring => true,
+        TermMode::Pattern | TermMode::PublicPattern => false,
         TermMode::WholeWord => !before.is_some_and(is_word) && !after.is_some_and(is_word),
         TermMode::OwnerNameOnly => {
             !before.is_some_and(continues_a_name)
@@ -472,7 +533,7 @@ fn continues_a_name(c: char) -> bool {
     is_word(c) || c == '-' || c == '.'
 }
 
-/// Redact every locator (Specification 1, *Locators*, the unavailable outcome): each
+/// Redact every locator (Specification 2, *Locators*, the unavailable outcome): each
 /// becomes [`Locator::Redacted`], numbered from `first_ordinal` in order.
 pub fn redact_all(locators: &[(LocatorKind, &str)], first_ordinal: u32) -> Vec<Locator> {
     let mut ordinal = first_ordinal;

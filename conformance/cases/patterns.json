@@ -1,0 +1,566 @@
+{
+  "cases": [
+    {
+      "id": "pattern-normalized-span",
+      "operation": "detect",
+      "exercises": [
+        "DECL-PATTERNS",
+        "MATCH-HITS"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "patterns": [
+              "MRN-\\d{7}"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "detected",
+        "found": [
+          "MRN-\\d{7}"
+        ],
+        "hits": [
+          {
+            "term": "MRN-\\d{7}",
+            "span": [
+              2,
+              19
+            ],
+            "text": "\uff2d\uff32\uff2e-0000000"
+          }
+        ],
+        "exempted": 0
+      },
+      "text": "x \uff2d\uff32\uff2e-0000000!"
+    },
+    {
+      "id": "pattern-case-and-inline-flag",
+      "operation": "detect",
+      "exercises": [
+        "DECL-PATTERNS"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "patterns": [
+              "Ab",
+              "(?i)cd"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "found": [
+          "Ab",
+          "(?i)cd"
+        ],
+        "hits": [
+          {
+            "term": "Ab",
+            "span": [
+              3,
+              5
+            ],
+            "text": "Ab"
+          },
+          {
+            "term": "(?i)cd",
+            "span": [
+              6,
+              8
+            ],
+            "text": "CD"
+          },
+          {
+            "term": "(?i)cd",
+            "span": [
+              9,
+              11
+            ],
+            "text": "cd"
+          },
+          {
+            "term": "Ab",
+            "span": [
+              13,
+              15
+            ],
+            "text": "Ab"
+          }
+        ],
+        "outcome": "detected"
+      },
+      "text": "ab Ab CD cd xAbx"
+    },
+    {
+      "id": "public-pattern-containment",
+      "operation": "detect",
+      "exercises": [
+        "DECL-PUBLIC-PATTERNS",
+        "MATCH-PHRASE-EXEMPT"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "terms": [
+              "quillmoss"
+            ],
+            "patterns": [
+              "ID-\\d+",
+              "\\d+-tail"
+            ],
+            "public_patterns": [
+              "quillmoss ID-\\d+"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "found": [
+          "\\d+-tail"
+        ],
+        "hits": [
+          {
+            "term": "\\d+-tail",
+            "span": [
+              13,
+              21
+            ],
+            "text": "123-tail"
+          }
+        ],
+        "exempted": 2,
+        "outcome": "detected"
+      },
+      "text": "quillmoss ID-123-tail"
+    },
+    {
+      "id": "patterns-from-directory",
+      "operation": "detect",
+      "exercises": [
+        "DECL-PATTERNS",
+        "DECL-PUBLIC-PATTERNS",
+        "LEVEL-NO-REMOVAL"
+      ],
+      "levels": [
+        {
+          "kind": "directory",
+          "declaration": {
+            "schema_version": 3,
+            "terms": [
+              "quillmoss"
+            ],
+            "patterns": [
+              "ID-\\d+"
+            ],
+            "public_patterns": [
+              "quillmoss ID-0"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "found": [
+          "ID-\\d+"
+        ],
+        "hits": [
+          {
+            "term": "ID-\\d+",
+            "span": [
+              15,
+              19
+            ],
+            "text": "ID-1"
+          }
+        ],
+        "exempted": 2,
+        "outcome": "detected"
+      },
+      "text": "quillmoss ID-0 ID-1"
+    },
+    {
+      "id": "patterns-from-fallback",
+      "operation": "detect",
+      "exercises": [
+        "DECL-PATTERNS",
+        "DECL-PUBLIC-PATTERNS",
+        "LEVEL-NO-REMOVAL"
+      ],
+      "levels": [
+        {
+          "kind": "fallback",
+          "declaration": {
+            "schema_version": 3,
+            "terms": [
+              "quillmoss"
+            ],
+            "patterns": [
+              "ID-\\d+"
+            ],
+            "public_patterns": [
+              "quillmoss ID-0"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "found": [
+          "ID-\\d+"
+        ],
+        "hits": [
+          {
+            "term": "ID-\\d+",
+            "span": [
+              15,
+              19
+            ],
+            "text": "ID-1"
+          }
+        ],
+        "exempted": 2,
+        "outcome": "detected"
+      },
+      "text": "quillmoss ID-0 ID-1"
+    },
+    {
+      "id": "exception-cannot-remove-pattern",
+      "operation": "detect",
+      "exercises": [
+        "DECL-PATTERNS",
+        "LEVEL-NO-REMOVAL"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "terms": [
+              "quillmoss"
+            ],
+            "patterns": [
+              "quillmoss"
+            ],
+            "exceptions": [
+              {
+                "term": "quillmoss",
+                "action": "drop"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "found": [
+          "quillmoss"
+        ],
+        "hits": [
+          {
+            "term": "quillmoss",
+            "span": [
+              0,
+              9
+            ],
+            "text": "quillmoss"
+          }
+        ],
+        "outcome": "detected"
+      },
+      "text": "quillmoss"
+    },
+    {
+      "id": "patterns-requires-v3-from-1",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 1,
+            "patterns": []
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "member-requires-version-3"
+      }
+    },
+    {
+      "id": "public_patterns-requires-v3-from-1",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PUBLIC-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 1,
+            "public_patterns": []
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "member-requires-version-3"
+      }
+    },
+    {
+      "id": "patterns-requires-v3-from-2",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 2,
+            "patterns": []
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "member-requires-version-3"
+      }
+    },
+    {
+      "id": "public_patterns-requires-v3-from-2",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PUBLIC-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 2,
+            "public_patterns": []
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "member-requires-version-3"
+      }
+    },
+    {
+      "id": "patterns-invalid",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "patterns": [
+              "(?=x)"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "invalid-pattern"
+      }
+    },
+    {
+      "id": "patterns-empty",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "patterns": [
+              "a*"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "pattern-matches-empty"
+      }
+    },
+    {
+      "id": "public_patterns-invalid",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PUBLIC-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "public_patterns": [
+              "(?=x)"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "invalid-pattern"
+      }
+    },
+    {
+      "id": "public_patterns-empty",
+      "operation": "validate",
+      "exercises": [
+        "DECL-PUBLIC-PATTERNS",
+        "DECL-INVALID"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "public_patterns": [
+              "a*"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "declaration-error",
+        "error": "pattern-matches-empty"
+      }
+    },
+    {
+      "id": "pattern-action-is-reject",
+      "operation": "replace",
+      "exercises": [
+        "DECL-PATTERNS"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "patterns": [
+              "ID-\\d+"
+            ],
+            "replacements": [
+              {
+                "term": "ID-\\d+",
+                "with": "public"
+              }
+            ]
+          }
+        }
+      ],
+      "text": "ID-12",
+      "expect": {
+        "outcome": "refused",
+        "remaining": [
+          "ID-\\d+"
+        ],
+        "text": "ID-12"
+      }
+    },
+    {
+      "id": "resolved-pattern-modes",
+      "operation": "resolve",
+      "exercises": [
+        "DECL-PATTERNS",
+        "DECL-PUBLIC-PATTERNS"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "patterns": [
+              "ID-\\d+"
+            ],
+            "public_patterns": [
+              "ID-0"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "outcome": "resolved",
+        "rules": [
+          {
+            "term": "ID-\\d+",
+            "mode": "pattern",
+            "case_sensitive": true,
+            "action": "reject"
+          },
+          {
+            "term": "ID-0",
+            "mode": "public-pattern",
+            "case_sensitive": true,
+            "action": "reject"
+          }
+        ]
+      }
+    },
+    {
+      "id": "phrase-exempts-pattern",
+      "operation": "detect",
+      "exercises": [
+        "DECL-PATTERNS"
+      ],
+      "levels": [
+        {
+          "kind": "repository",
+          "declaration": {
+            "schema_version": 3,
+            "patterns": [
+              "ID-\\d+"
+            ],
+            "phrases": [
+              "ID-0"
+            ]
+          }
+        }
+      ],
+      "text": "ID-0 ID-1",
+      "expect": {
+        "found": [
+          "ID-\\d+"
+        ],
+        "hits": [
+          {
+            "term": "ID-\\d+",
+            "span": [
+              5,
+              9
+            ],
+            "text": "ID-1"
+          }
+        ],
+        "exempted": 1,
+        "outcome": "detected"
+      }
+    }
+  ],
+  "description": "Specification 2 model-version-3 blocking and public regular expressions."
+}

@@ -5,9 +5,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use privateterms::{
-    discover_levels, parse, read_dir_level, redact_all, resolve, to_toml, to_yaml, Action,
-    Declaration, DeclarationError, DeclarationErrorKind, Exception, ExceptionAction, Format, Hit,
-    Level, LevelKind, Locator, LocatorKind, Matcher, Member, Replaced, Replacement,
+    discover_levels, parse, read_dir_level, read_file_level, redact_all, resolve, to_toml, to_yaml,
+    Action, Declaration, DeclarationError, DeclarationErrorKind, Exception, ExceptionAction,
+    Format, Hit, Level, LevelKind, Locator, LocatorKind, Matcher, Member, Replaced, Replacement,
     ReplacementCarriesTerm, ResolvedRule, TermMode, TermRule, Unbuildable, FILE_NAMES,
     LOCATOR_UNFIXABLE_REASON, SPEC_VERSION,
 };
@@ -19,7 +19,7 @@ use serde_json::json;
 #[test]
 fn the_constants_are_as_stated() {
     let version: u32 = SPEC_VERSION;
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     let names: [&str; 3] = FILE_NAMES;
     assert_eq!(
         names,
@@ -45,6 +45,7 @@ fn every_function_has_its_stated_signature() {
     let _: fn(&Declaration) -> String = to_toml;
     let _: fn(&Declaration) -> String = to_yaml;
     let _: fn(&Path, LevelKind) -> Result<Option<Level>, DeclarationError> = read_dir_level;
+    let _: fn(&Path, LevelKind) -> Result<Option<Level>, DeclarationError> = read_file_level;
     let _: fn(&Path, &Path, Option<&Path>) -> Result<Vec<Level>, DeclarationError> =
         discover_levels;
     let _: fn(
@@ -81,6 +82,8 @@ fn samples() -> Samples {
                 term: "vantorel".to_owned(),
             },
         ],
+        patterns: vec![],
+        public_patterns: vec![],
         phrases: vec!["quillmoss-bridge".to_owned()],
     };
     let rule = TermRule {
@@ -175,6 +178,8 @@ fn every_public_type_serializes_deserializes_and_has_a_schema() {
     }
     round_trips(&s.level);
     for mode in [
+        TermMode::Pattern,
+        TermMode::PublicPattern,
         TermMode::Substring,
         TermMode::WholeWord,
         TermMode::OwnerNameOnly,

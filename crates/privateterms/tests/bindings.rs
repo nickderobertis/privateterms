@@ -66,6 +66,8 @@ fn v1() -> Declaration {
             action: ExceptionAction::CaseSensitive,
         }],
         replacements: vec![],
+        patterns: vec![],
+        public_patterns: vec![],
         phrases: vec![],
     }
 }
@@ -84,6 +86,8 @@ fn v2() -> Declaration {
                 term: "pellucine".into(),
             },
         ],
+        patterns: vec![],
+        public_patterns: vec![],
         phrases: vec!["ostrevane-bridge".into(), "on".into()],
     }
 }

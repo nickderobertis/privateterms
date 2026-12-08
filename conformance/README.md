@@ -1,4 +1,4 @@
-# Conformance suite — Specification 1
+# Conformance suite — Specification 2
 
 The executable form of [`spec/private-terms.md`](../spec/private-terms.md). Every case is
 stated in the specification's data model, so an implementation in any language can run
@@ -39,7 +39,8 @@ level may carry `location`, a string: levels with one `location` are at one dist
 3. **Resolve** the case's `rules` (origin: derived), its levels and its caller list
    (section 2). A resolution error (`exception-names-no-term`) makes the check
    unavailable. **`resolve`** stops here with the resolved rules, in order.
-4. **Match**: compile one matcher over the resolved rules and the phrases of every level,
+4. **Match**: compile one matcher over the resolved term and pattern rules and the public
+   phrases and patterns of every level,
    nearest first, and run `detect`, `replace` (checking every replacement string first,
    OUT-REPLACEMENT-CARRIES) or `screen-locators` on it. An unavailable check skips the
    matcher: `detect`, `replace` and `resolve` answer `unavailable`, and
@@ -57,7 +58,7 @@ encoding of the case's `text`.
 | `valid` | — |
 | `declaration-error` | `error`: the error kind (DECL-INVALID's names). |
 | `unavailable` | `error`: the kind that made the check unavailable. |
-| `resolved` | `rules`: each `{term, mode, case_sensitive, action}`, `action` being `"reject"` or `{"replace": "…"}`. |
+| `resolved` | `rules`: each `{term, mode, case_sensitive, action}` (regular expressions use `pattern` or `public-pattern` mode and put the expression in `term`), `action` being `"reject"` or `{"replace": "…"}`. |
 | `clean`, `detected` | `found`: the terms of the rules found; `hits`: each `{term, span, text}` in hit order (MATCH-HITS), `text` the original text at the span; `exempted`: the exempted count. |
 | `replaced` | `text`: the result; `replaced`: how many spans were rewritten. |
 | `refused` | `refusal`: `term-remains`; `remaining`: the terms the result still carries; `text`: the rewritten text that was refused. |
@@ -85,3 +86,11 @@ model, so they are not conformance cases: a document that does not parse as YAML
 that is not UTF-8 are the reference crate's binding tests, and the file's required
 `phrases` key is a rule of that file alone — in the model every member but the version is
 optional. The other case files hold the cases this specification's own rules define.
+
+
+The three historical unsupported-version probes
+`onevcs-phrases-lib-refused-2`, `onevcs-phrases-pp-refused-2` and
+`onevcs-phrases-audit-refused-1` remain unchanged in the recorded fixture.
+Under Specification 2 the reference runner executes those exact probes with version 4
+instead of 3: version 3 is now supported. Its adaptation test pins the exact set and
+leaves every other input unchanged.

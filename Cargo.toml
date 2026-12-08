@@ -29,6 +29,7 @@ serde-saphyr = "1.3"
 toml = { version = "1", default-features = false, features = ["std", "parse", "display", "serde"] }
 # The one automaton every term and phrase is matched through, as onevcs's matcher is.
 aho-corasick = "1"
+regex = "1"
 # NFKC, and the default-ignorable and combining-class tables normalization reads.
 icu_normalizer = "2.2"
 icu_properties = "2.2"

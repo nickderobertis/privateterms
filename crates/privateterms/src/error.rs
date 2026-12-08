@@ -25,10 +25,16 @@ pub enum DeclarationErrorKind {
     TooLarge,
     /// The declaration carries a member the model does not define.
     UnknownMember,
-    /// The model version is missing, not a whole number, or neither 1 nor 2.
+    /// The model version is missing, not a whole number, or not 1, 2 or 3.
     UnsupportedVersion,
     /// A member the model adds at version 2 appears in a version-1 declaration.
     MemberRequiresVersion2,
+    /// A version-3 member appears in an older declaration.
+    MemberRequiresVersion3,
+    /// A regular expression does not compile.
+    InvalidPattern,
+    /// A regular expression matches empty text.
+    PatternMatchesEmpty,
     /// A term, exception term, replacement term or replacement string is empty once
     /// normalized.
     EmptyTerm,
@@ -56,6 +62,9 @@ impl DeclarationErrorKind {
             Self::UnknownMember => "unknown-member",
             Self::UnsupportedVersion => "unsupported-version",
             Self::MemberRequiresVersion2 => "member-requires-version-2",
+            Self::MemberRequiresVersion3 => "member-requires-version-3",
+            Self::InvalidPattern => "invalid-pattern",
+            Self::PatternMatchesEmpty => "pattern-matches-empty",
             Self::EmptyTerm => "empty-term",
             Self::EmptyPhrase => "empty-phrase",
             Self::DuplicateEntry => "duplicate-entry",
@@ -72,8 +81,13 @@ impl DeclarationErrorKind {
             Self::Malformed => "it is not a well-formed declaration",
             Self::TooLarge => "it is larger than a declaration may be",
             Self::UnknownMember => "it carries a member the model does not define",
-            Self::UnsupportedVersion => "its model version is missing or is neither 1 nor 2",
+            Self::UnsupportedVersion => "its model version is missing or is not 1, 2 or 3",
             Self::MemberRequiresVersion2 => "it uses a version-2 member under model version 1",
+            Self::MemberRequiresVersion3 => {
+                "it uses a version-3 member under an older model version"
+            }
+            Self::InvalidPattern => "a regular expression does not compile",
+            Self::PatternMatchesEmpty => "a regular expression matches empty text",
             Self::EmptyTerm => "a term or replacement is empty once normalized",
             Self::EmptyPhrase => "a phrase is empty once normalized",
             Self::DuplicateEntry => "two entries name one term",
@@ -105,6 +119,10 @@ pub enum Member {
     Replacements,
     /// `phrases`.
     Phrases,
+    /// `patterns`.
+    Patterns,
+    /// `public_patterns`.
+    PublicPatterns,
 }
 
 impl Member {
@@ -116,6 +134,8 @@ impl Member {
             Self::Exceptions => "exceptions",
             Self::Replacements => "replacements",
             Self::Phrases => "phrases",
+            Self::Patterns => "patterns",
+            Self::PublicPatterns => "public_patterns",
         }
     }
 }

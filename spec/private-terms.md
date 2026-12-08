@@ -1,4 +1,4 @@
-# Private terms — Specification 1
+# Private terms — Specification 2
 
 This is the one normative statement of how a private term is declared, found, replaced
 and rejected in text that is about to be made public. It defines a **data model** and
@@ -24,14 +24,17 @@ version:
 
 | Member | Value | From version |
 |---|---|---|
-| `schema_version` | the model version: the whole number 1 or 2 | 1 |
+| `schema_version` | the model version: the whole number 1, 2 or 3 | 1 |
 | `terms` | a list of strings | 1 |
 | `exceptions` | a list of exceptions, each `{term, action}` | 1 |
 | `replacements` | a list of replacement entries | 2 |
 | `phrases` | a list of strings | 2 |
+| `patterns` | a list of regular-expression strings | 3 |
+| `public_patterns` | a list of regular-expression strings | 3 |
 
-**[DECL-VERSION]** A declaration carries its model version, 1 or 2. Version 1 defines
-`terms` and `exceptions`; version 2 adds `replacements` and `phrases`. An absent member
+**[DECL-VERSION]** A declaration carries its model version, 1, 2 or 3. Version 1 defines
+`terms` and `exceptions`; version 2 adds `replacements` and `phrases`; version 3 adds `patterns` and
+`public_patterns`. An absent member
 is an empty list.
 Cases: `conformance/cases/declaration.json`.
 
@@ -57,12 +60,48 @@ MATCH-PHRASE-EXEMPT). Phrases that are one once normalized and folded (section 3
 kept once, the first as written.
 Cases: `conformance/cases/declaration.json`, `conformance/cases/onevcs-v0.57.6-matcher.json`, `conformance/cases/onevcs-v0.57.6-phrases.json`.
 
+**[DECL-PATTERNS]** From model version 3, each entry of `patterns` is a regular
+expression in the **Rust regex dialect**: the syntax of Rust's `regex` crate,
+without backreferences or look-around, with linear-time matching. Match it as written
+against normalized (NFKC, section 3) text: case-sensitive unless it sets `(?i)`,
+without whole-word boundaries. Each match is a hit with action **reject**, no
+replacement, its pattern as the rule and its byte span in the original text.
+Every level adds its patterns after the own rules; no exception reaches a pattern
+(as LEVEL-NO-REMOVAL states for other levels' terms). An entry that does not compile
+refuses the declaration (`invalid-pattern`); one matching the empty string refuses
+it (`pattern-matches-empty`). Both refusals name the member and entry index, never
+the pattern. Either pattern member under model version 1 or 2 refuses the declaration
+(`member-requires-version-3`).
+Cases: `conformance/cases/patterns.json`.
+
+**[DECL-PUBLIC-PATTERNS]** From model version 3, each entry of `public_patterns`
+is a regular expression of the same dialect, validation and matching rules as
+DECL-PATTERNS. Every match is a standing public occurrence, without a boundary
+requirement. A term hit or pattern hit wholly inside it is exempt, exactly as a
+public phrase exempts a hit under MATCH-PHRASE-STANDS and MATCH-PHRASE-EXEMPT;
+a hit overlapping its edge is not exempt. Public patterns from every level apply.
+Cases: `conformance/cases/patterns.json`.
+
+*Illustration only* — a model-version-3 declaration (YAML; TOML is equivalent):
+
+```yaml
+schema_version: 3              # patterns and public_patterns are allowed
+terms: [quillmoss]             # whole words, not case-sensitive
+phrases: [quillmoss-bridge]    # public occurrences
+patterns:                     # Rust regex syntax, matched as written
+  - 'MRN-\d{7}'
+  - '(?i)record id:\s*\w+'
+public_patterns:              # wholly enclosed hits stand
+  - '555-01\d{2}'
+  - '(?i)\w+@example\.(com|org)'
+```
+
 **[DECL-INVALID]** An implementation must refuse an invalid declaration whole — never
 reading some smaller declaration out of it. A declaration is invalid where:
 
 1. it carries a member the model does not define, or an exception or replacement entry
    carries one (`unknown-member`);
-2. its model version is absent, not a whole number, or neither 1 nor 2
+2. its model version is absent, not a whole number, or not 1, 2 or 3
    (`unsupported-version`);
 3. a version-2 member appears under version 1 (`member-requires-version-2`);
 4. a term — in `terms`, an exception or a replacement entry — or a replacement string
@@ -73,11 +112,14 @@ reading some smaller declaration out of it. A declaration is invalid where:
 7. a replacement entry both replaces and rejects, or does neither (`replacement-shape`);
 8. it carries `exceptions` and is not a repository's own declaration
    (`exceptions-outside-repository`);
-9. a member has a value of the wrong shape — a string where a list belongs, an
+9. a pattern does not compile (`invalid-pattern`) or matches empty text
+    (`pattern-matches-empty`), or a pattern member appears under version 1 or 2
+    (`member-requires-version-3`);
+10. a member has a value of the wrong shape — a string where a list belongs, an
    exception action that is none of the four (`malformed`).
 
 The names in parentheses are the error kinds the conformance suite expects.
-Cases: `conformance/cases/declaration.json`, `conformance/cases/onevcs-v0.57.6-matcher.json`, `conformance/cases/onevcs-v0.57.6-phrases.json`, `conformance/cases/unavailable.json`.
+Cases: `conformance/cases/declaration.json`, `conformance/cases/onevcs-v0.57.6-matcher.json`, `conformance/cases/onevcs-v0.57.6-phrases.json`, `conformance/cases/unavailable.json`, `conformance/cases/patterns.json`.
 
 *Illustration only* — one version-2 declaration, shown in TOML and then YAML:
 
@@ -134,9 +176,9 @@ Cases: `conformance/cases/precedence.json`.
 level, or of the caller list — naming a term no rule carries, add a whole-word, not
 case-sensitive rule after the own rules. No exception reaches them: no level removes a
 rule that a farther level or the repository's own derivation carries.
-Cases: `conformance/cases/declaration.json`, `conformance/cases/precedence.json`.
+Cases: `conformance/cases/declaration.json`, `conformance/cases/precedence.json`, `conformance/cases/patterns.json`.
 
-**[LEVEL-PRECEDENCE]** Each rule's **action** — reject, or replace with a string — is
+**[LEVEL-PRECEDENCE]** Each literal term rule's **action** — reject, or replace with a string — is
 resolved per term, compared normalized and folded, from the first of these that names
 the term:
 
@@ -154,7 +196,8 @@ Cases: `conformance/cases/precedence.json`.
 
 ## 3. Matching
 
-One matcher is compiled over the resolved rules and the public phrases of every level,
+One matcher is compiled over the resolved term and pattern rules, and the public
+phrases and patterns of every level,
 and every question below is asked of it.
 
 **[MATCH-NORMALIZE]** Text and terms alike are put through Unicode NFKC, and every
@@ -164,7 +207,7 @@ is therefore found in a full-width, ligature, superscript or decomposed spelling
 through a character no reader sees.
 Cases: `conformance/cases/declaration.json`, `conformance/cases/locators.json`, `conformance/cases/matching.json`, `conformance/cases/onevcs-v0.57.6-matcher.json`, `conformance/cases/replacement.json`.
 
-**[MATCH-CASE]** A rule that is not case-sensitive is compared in lower case on both
+**[MATCH-CASE]** A literal term rule that is not case-sensitive is compared in lower case on both
 sides, the lower case of the whole normalized text (so a word-final capital sigma is a
 final sigma). A case-sensitive rule is compared on the normalized text exactly.
 Cases: `conformance/cases/matching.json`, `conformance/cases/onevcs-v0.57.6-matcher.json`, `conformance/cases/precedence.json`, `conformance/cases/replacement.json`.
@@ -201,8 +244,8 @@ still found, and with the phrase `zorv-rig`, so is `Zorv-rigİ`. An occurrence w
 falls inside one character's folded form does not stand.
 Cases: `conformance/cases/onevcs-v0.57.6-matcher.json`.
 
-**[MATCH-PHRASE-EXEMPT]** A term hit `[s, e)` is **exempt** only where a standing phrase
-occurrence `[ps, pe)` has `ps <= s` and `e <= pe`, and a rule is found in a text where at
+**[MATCH-PHRASE-EXEMPT]** A term or pattern hit `[s, e)` is **exempt** only where a
+standing public phrase or public-pattern occurrence `[ps, pe)` has `ps <= s` and `e <= pe`, and a rule is found in a text where at
 least one of its accepted hits is not exempt — under every mode alike. With the phrase
 `box-ab` and a whole-word term `ab`, the term is exempt in `ran on box-ab`, `box-ab.`,
 `(box-ab)`, `BOX-AB`, and `box-ab` written with a zero-width space inside it; and still
@@ -210,16 +253,17 @@ found in `box-ab-2`, `mybox-ab`, `box-ab.lan`, `ab`, `other-ab`, `box-ab-ab` (th
 `ab` lies outside the phrase) and `box-ab and ab`. A form joined to the phrase by a word
 character, such as `box-ab_x`, is never exempted; under a whole-word term it carries no
 hit at all.
-Cases: `conformance/cases/locators.json`, `conformance/cases/onevcs-v0.57.6-matcher.json`, `conformance/cases/replacement.json`.
+Cases: `conformance/cases/locators.json`, `conformance/cases/onevcs-v0.57.6-matcher.json`, `conformance/cases/replacement.json`, `conformance/cases/patterns.json`.
 
-**[MATCH-HITS]** A **hit** is one accepted, non-exempt occurrence of one rule's term:
+**[MATCH-HITS]** A **hit** is one accepted, non-exempt occurrence of one rule's term or pattern:
 the rule, and the span of the **original** text the occurrence came from — widened to
 whole characters, and covering every character that normalized into it, a removed
 default-ignorable inside it included and one at its edges not. Hits are reported each
 rule at each place once, ordered by start, then the longer first. The **exempted count**
-of a text is the number of accepted occurrences a phrase exempted, one for each rule at
+of a text is the number of accepted occurrences a public phrase or pattern exempted,
+one for each rule at
 each place.
-Cases: `conformance/cases/matching.json`, `conformance/cases/replacement.json`.
+Cases: `conformance/cases/matching.json`, `conformance/cases/replacement.json`, `conformance/cases/patterns.json`.
 
 ## 4. Outcomes
 
@@ -276,6 +320,6 @@ Cases: `conformance/cases/locators.json`.
 
 ## Versioning
 
-This is Specification 1. A change that makes a valid declaration invalid, a found term
+This is Specification 2. A change that makes a valid declaration invalid, a found term
 not found, or a clean text found is a new specification version; the model version a
 declaration carries (`schema_version`) is versioned separately and only ever grows.
