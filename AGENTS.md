@@ -50,7 +50,7 @@ private terms identically.
   `github-workflows` (`.github/workflows`: ci.yml's job selection and its contract with the
   released action) and `report-job` (`.github/reporting`: the budgets job, driven through the
   released action, its budget and fixtures). Those two are `type:budgets`, run Linux-only
-  through `uv` (`just ci-test`), and fetch the pinned release into `target/report-job`.
+  through `uv` (`just ci-test`), and fetch the release `@v1` is on into `target/report-job`.
   `scripts/check-project-boundaries.mjs` enforces the tags.
 - **Excluded, and why:** asdf/`.tool-versions` and direnv — rustup's
   `rust-toolchain.toml` pins the toolchain and nothing else needs a version manager; a
