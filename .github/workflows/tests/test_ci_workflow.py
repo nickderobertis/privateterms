@@ -102,13 +102,34 @@ def evaluate(expression, github):
     return bool(eval(text, {"__builtins__": {}}, names))
 
 
-def pull_request(head_ref="change", head_repository="owner/repo", draft=False):
+def concurrency_group(declared, github):
+    """A `concurrency.group` over the `github` context, in the operators ci.yml uses."""
+
+    def value(match):
+        for path in match[1].split("||"):
+            found = {"github": github}
+            for part in path.strip().split("."):
+                found = found.get(part) if isinstance(found, dict) else None
+            if found:
+                return str(found)
+        return ""
+
+    return re.sub(r"\$\{\{([^}]*)\}\}", value, declared["group"])
+
+
+def pull_request(
+    head_ref="change", head_repository="owner/repo", draft=False, number=7, sha="a" * 40
+):
     return {
         "event_name": "pull_request",
+        "workflow": "ci",
         "repository": "owner/repo",
         "head_ref": head_ref,
+        "ref": f"refs/pull/{number}/merge",
+        "sha": sha,
         "event": {
             "pull_request": {
+                "number": number,
                 "draft": draft,
                 "head": {"repo": {"full_name": head_repository}},
             }
@@ -116,7 +137,16 @@ def pull_request(head_ref="change", head_repository="owner/repo", draft=False):
     }
 
 
-PUSH = {"event_name": "push", "repository": "owner/repo", "head_ref": "", "event": {}}
+def push(sha="a" * 40):
+    return {
+        "event_name": "push",
+        "workflow": "ci",
+        "repository": "owner/repo",
+        "head_ref": "",
+        "ref": "refs/heads/main",
+        "sha": sha,
+        "event": {},
+    }
 
 
 class Workflow(unittest.TestCase):
@@ -159,7 +189,7 @@ class Workflow(unittest.TestCase):
         )
 
     def test_a_push_to_main_starts_only_the_report_job(self):
-        self.assertEqual(self.started(PUSH), {"budgets"})
+        self.assertEqual(self.started(push()), {"budgets"})
 
     def test_the_release_pull_request_keeps_its_cadence_and_gets_a_report(self):
         self.assertEqual(
@@ -193,17 +223,49 @@ class Workflow(unittest.TestCase):
         self,
     ):
         self.assertIs(self.job["concurrency"]["cancel-in-progress"], False)
-        self.assertIn("pull_request.number", self.job["concurrency"]["group"])
         self.assertEqual(
             self.workflow["concurrency"]["cancel-in-progress"],
             "${{ github.event_name == 'pull_request' }}",
         )
 
-    def test_the_inputs_passed_are_the_ones_the_pinned_release_declares(self):
-        released = released_action.load()
-        self.assertRegex(
-            released.tag, r"^v\d+\.\d+\.\d+$", "an exact release, not a floating ref"
+    def test_each_push_to_main_has_its_own_group_and_a_pull_requests_pushes_share_one(
+        self,
+    ):
+        for level, declared in (
+            ("workflow", self.workflow["concurrency"]),
+            ("budgets job", self.job["concurrency"]),
+        ):
+            with self.subTest(level):
+                first, second = (
+                    concurrency_group(declared, push(sha * 40)) for sha in "bc"
+                )
+                self.assertNotEqual(first, second, "a waiting push would be replaced")
+                earlier, later, other = (
+                    concurrency_group(
+                        declared, pull_request(sha=sha * 40, number=number)
+                    )
+                    for sha, number in (("b", 7), ("c", 7), ("d", 8))
+                )
+                self.assertEqual(earlier, later)
+                self.assertNotEqual(later, other)
+
+    def test_a_push_to_main_saves_the_rolling_history(self):
+        given = self.step["with"]
+        self.assertNotIn("collect-only", given)
+        self.assertNotIn("history-artifact-name", given)
+        steps = {
+            step.get("id"): step
+            for step in released_action.load().declared["runs"]["steps"]
+        }
+        self.assertEqual(
+            steps["history-upload"]["with"]["name"],
+            "${{ steps.finish.outputs.rolling-artifact }}",
         )
+
+    def test_the_inputs_passed_are_the_ones_the_pinned_release_declares(self):
+        self.assertEqual(self.step["uses"], f"{released_action.ACTION}@v1")
+        released = released_action.load()
+        self.assertRegex(released.tag, r"^v1\.\d+\.\d+$", "the release @v1 is on")
         declared = released.declared["inputs"]
         given = self.step["with"]
         self.assertLessEqual(set(given), set(declared))
@@ -374,6 +436,43 @@ class OwnRunFigures(unittest.TestCase):
         self.assertEqual(done.returncode, 3, done.stdout)
         self.assertEqual(asked, "")
         self.assertEqual(result["verdict"], "error", result)
+
+
+class NamingTheRelease(unittest.TestCase):
+    """The release the moving tag is on, asked of a real repository with invented tags."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.remote = scratch.name
+        self.git("init", "--quiet", "--initial-branch=main")
+        for release in ("v1.0.0", "v1.1.0"):
+            self.git("commit", "--quiet", "--allow-empty", "-m", release)
+            self.git("tag", "--annotate", "-m", release, release)
+
+    def git(self, *arguments):
+        identity = ["-c", "user.name=invented", "-c", "user.email=invented@example.com"]
+        subprocess.run(
+            ["git", *identity, *arguments],
+            cwd=self.remote,
+            capture_output=True,
+            check=True,
+        )
+
+    def test_a_moved_tag_names_the_release_it_is_on_now(self):
+        for release in ("v1.0.0", "v1.1.0"):
+            self.git("tag", "--force", "v1", f"{release}^{{}}")
+            self.assertEqual(
+                released_action.release_named_by("v1", self.remote), release
+            )
+
+    def test_a_tag_on_no_release_or_missing_is_refused(self):
+        with self.assertRaisesRegex(AssertionError, "has no tag v1"):
+            released_action.release_named_by("v1", self.remote)
+        self.git("commit", "--quiet", "--allow-empty", "-m", "unreleased")
+        self.git("tag", "v1")
+        with self.assertRaisesRegex(AssertionError, "must be on one release"):
+            released_action.release_named_by("v1", self.remote)
 
 
 class FetchingTheRelease(unittest.TestCase):

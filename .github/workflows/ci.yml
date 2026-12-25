@@ -25,10 +25,11 @@ on:
   push:
     branches: [main]
 
-# Cancel superseded runs of a pull request: only its newest push matters. A push to main is
-# never cancelled, since each is a commit of the base history.
+# Cancel superseded runs of a pull request: only its newest push matters. Each push to main is a
+# commit of the base history and has a group of its own: a group keeps one waiting run, so a shared
+# one would drop a push's result even without cancelling.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege: the token is read-only by default and widened per job only where a job
@@ -235,8 +236,8 @@ jobs:
   # history, in one standing pull request comment. Unfiltered and after every other job however it
   # ended, and it builds and tests nothing. No test job saves a result for it, so it takes no saved
   # results; a base push takes the merged pull request's figures from that run's artifact. The full
-  # history lets local git prove each saved base commit's ancestry, and the group serializes comment
-  # writers.
+  # history lets local git prove each saved base commit's ancestry, and the group serializes a pull
+  # request's comment writers.
   budgets:
     needs: [lint, test-linux, test-windows, test-macos]
     if: always()
@@ -247,14 +248,14 @@ jobs:
       actions: read
       pull-requests: write
     concurrency:
-      group: budget-report-${{ github.event.pull_request.number || github.ref }}
+      group: budget-report-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: nickderobertis/onebudgetspec-github-action@v0.3.0
+      - uses: nickderobertis/onebudgetspec-github-action@v1
         with:
           token: ${{ github.token }}
           enforcement-exclude-labels: release-tail,host-variable

@@ -1,17 +1,21 @@
-"""The action release ci.yml pins: its tree, its harness and its archive, checksums verified.
+"""The action release ci.yml's reference names: its tree, harness and archive, checksums verified.
 
-Immutable, so it is fetched once into `target/report-job`. The harness ships at the same tag, so a
-pin bump brings the harness that matches it.
+The workflow references the moving major tag, so each run asks which release that tag is on now. A
+release is immutable, so each is fetched once into `target/report-job`, with the harness that ships
+in it.
 """
 
 import hashlib
 import importlib.util
 import io
 import platform
+import re
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import urllib.request
+from functools import cache
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
@@ -20,6 +24,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 ACTION = "nickderobertis/onebudgetspec-github-action"
+REMOTE = f"https://github.com/{ACTION}"
+RELEASE_TAG = re.compile(r"v\d+\.\d+\.\d+")
 TARGETS = {
     ("Linux", "x86_64"): "x86_64-unknown-linux-gnu",
     ("Linux", "aarch64"): "aarch64-unknown-linux-gnu",
@@ -48,6 +54,31 @@ def action_step(document: dict) -> dict:
     return uses[0]
 
 
+def release_named_by(reference: str, remote: str = REMOTE) -> str:
+    """The one `vX.Y.Z` tag on the commit `reference` is on, as `remote` answers now."""
+    listed = subprocess.run(
+        ["git", "ls-remote", "--tags", remote],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert listed.returncode == 0, f"cannot list {remote}'s tags: {listed.stderr}"
+    commits = {}
+    # An annotated tag is listed twice, its commit second, under the name with `^{}` added.
+    for line in listed.stdout.splitlines():
+        sha, name = line.split("\t")
+        commits[name.removeprefix("refs/tags/").removesuffix("^{}")] = sha
+    assert reference in commits, f"{remote} has no tag {reference}"
+    releases = [
+        tag
+        for tag, commit in commits.items()
+        if RELEASE_TAG.fullmatch(tag) and commit == commits[reference]
+    ]
+    assert len(releases) == 1, f"{reference} must be on one release, not {releases}"
+    return releases[0]
+
+
 def _get(url: str) -> bytes:
     with urllib.request.urlopen(url, timeout=120) as response:
         return response.read()
@@ -60,7 +91,7 @@ def _fetch(tag: str, directory: Path, archive_name: str) -> None:
     each builds in a directory of its own, and whichever publishes second keeps the first's tree,
     which is the same immutable release.
     """
-    releases = f"https://github.com/{ACTION}/releases/download/{tag}"
+    releases = f"{REMOTE}/releases/download/{tag}"
     directory.parent.mkdir(parents=True, exist_ok=True)
     partial = Path(tempfile.mkdtemp(dir=directory.parent, prefix=f"{directory.name}."))
     try:
@@ -90,8 +121,9 @@ def _fetch(tag: str, directory: Path, archive_name: str) -> None:
         shutil.rmtree(partial, ignore_errors=True)
 
 
+@cache
 def load() -> Released:
-    tag = action_step(workflow())["uses"].split("@", 1)[1]
+    tag = release_named_by(action_step(workflow())["uses"].split("@", 1)[1])
     version = tag.removeprefix("v")
     target = TARGETS[(platform.system(), platform.machine())]
     archive_name = f"onebudgetspec-github-action-{version}-{target}.tar.gz"
